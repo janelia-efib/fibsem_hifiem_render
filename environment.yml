@@ -1,0 +1,21 @@
+# The tested environment: conda env create -f environment.yml, then pip install --no-deps -e . (see README).
+# Versions are the ones the test suite passed with; the upstream hifiem checkout (HIFIEM_PYTHON) is at 477efb5.
+name: hifiem_render
+channels: [conda-forge]
+dependencies:
+  - python=3.11
+  - numpy=2.4
+  - scipy=1.17
+  - scikit-image=0.26
+  - pillow=13.0
+  - h5py=3.16
+  - opencv=5.0
+  - tensorstore=0.1.85
+  - dask=2026.8
+  - distributed=2026.8
+  - dask-jobqueue=0.9.0
+  - threadpoolctl=3.8
+  - pytest=9.2
+  - pip
+  - pip:
+      - ClusterWrap==1.0.3

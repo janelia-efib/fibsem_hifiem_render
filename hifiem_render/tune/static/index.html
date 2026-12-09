@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hifiem tuning</title>
+<style>
+  :root { --bg:#f6f6f4; --fg:#1d1d1b; --muted:#6b6b66; --line:#d8d8d2; --accent:#2a6fdb; --panel:#ffffff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ececea; --muted:#9a9a94; --line:#33332f; --accent:#6ea0ff; --panel:#1f1f1d; } }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:10px 16px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  main { display:grid; grid-template-columns:320px 1fr; gap:16px; padding:16px; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; } }
+  aside, section { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:12px; }
+  label { display:grid; grid-template-columns:110px 1fr 70px; gap:6px; align-items:center; margin:6px 0; }
+  input[type=number] { width:70px; }
+  label.slider { grid-template-columns:110px 1fr 80px; }
+  label.slider input[type=range] { width:100%; }
+  label.slider input[type=number] { width:80px; }
+  #reset_all { font-weight:600; }
+  .muted { color:var(--muted); font-size:12px; }
+  #overview { max-width:100%; cursor:crosshair; border:1px solid var(--line); }
+  .panels { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; }
+  .panels img { width:100%; image-rendering:pixelated; border:1px solid var(--line); }
+  canvas.hist { width:100%; height:60px; }
+  button { margin:4px 4px 0 0; }
+  button:disabled, input:disabled, select:disabled { cursor:not-allowed; opacity:.45; }
+  #status { min-height:1.4em; }
+  #banner { margin:16px 16px 0; padding:14px 18px; border:2px solid var(--line); border-radius:6px; background:var(--panel); font-size:22px; font-weight:600; min-height:1.4em; }
+  #banner.busy { border-color:var(--accent); color:var(--accent); }
+  #banner.done { border-color:#2e9e4f; color:#2e9e4f; }
+  #banner.err { border-color:#d33; color:#d33; }
+  .panels.busy { opacity:.55; }
+  .panels.busy #resultwrap { position:relative; }
+  .panels.busy #resultwrap::after { content:""; position:absolute; top:40%; left:50%; width:48px; height:48px; margin:-24px 0 0 -24px; box-sizing:border-box;
+    border:6px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin 1s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<header><strong>hifiem tuning</strong><span id="ds" class="muted"></span><span id="status" class="muted"></span></header>
+<div id="banner">Ready.</div>
+<main>
+<aside>
+  <label>z <input id="z" type="range"><input id="zn" type="number"></label>
+  <label>crop size <select id="size"><option>1024</option><option selected>2048</option></select><span></span></label>
+  <div class="muted">Click the overview to place the crop.</div>
+  <canvas id="overview"></canvas>
+  <div id="crops"></div>
+  <button id="addcrop">Keep crop</button>
+  <hr>
+  <div class="muted">Sliders re-render when released (contrast only: a few seconds). Type a value in the box to go past the slider range.</div>
+  <div id="params"></div>
+  <button id="reset_all">Reset all to paper settings</button>
+  <label>denoise <input id="denoise" type="checkbox" checked><span></span></label>
+  <div id="dn_group">
+    <div id="dn_params"></div>
+    <div class="muted">higher = less denoising; paper &minus;1.123 / 4.394; changing these re-runs denoise (~1 min)</div>
+    <button id="dn_reset">Paper defaults</button>
+  </div>
+  <label>output <select id="bits"><option value="8">8 bit</option><option value="16">16 bit</option></select><span></span></label>
+  <div id="units" class="muted"></div>
+  <button id="render">Render</button><button id="save">Save parameters</button><button id="stop">Stop app</button>
+</aside>
+<section>
+  <div class="panels">
+    <div><div>input (fixed display range)</div><img id="img_input" alt="input crop"><canvas id="h_input" class="hist"></canvas><div id="r_input" class="muted"></div></div>
+    <div id="resultwrap"><div>hifiem result</div><img id="img_result" alt="result crop"><canvas id="h_result" class="hist"></canvas><div id="r_result" class="muted"></div></div>
+    <div id="cmpwrap" hidden><div>compare</div><img id="img_compare" alt="compare crop"><canvas id="h_compare" class="hist"></canvas><div id="r_compare" class="muted"></div></div>
+  </div>
+</section>
+</main>
+<script>
+const KEYS = [["mean", 10], ["hp_sigma", 10], ["ratio", 0.1], ["sigma", 10], ["offset", 10], ["smoothing", 2]];
+// slider [min, max, step]; contrast values are in mapped (paper reference) units, where the volume's p5/p95 sit at 25715/31545
+const RANGES = {mean: [20000, 36000, 50], hp_sigma: [200, 8000, 25], ratio: [0.5, 6, 0.1], sigma: [200, 8000, 50],
+                offset: [-8000, 0, 50], smoothing: [51, 2001, 50],
+                denoise_offset_fine: [-10, 10, 0.1], denoise_offset_next: [-5, 15, 0.1]};
+const LABELS = {denoise_offset_fine: "Fine-band offset", denoise_offset_next: "Next-band offset"};
+function sliderRow(k, v) {
+  const [lo, hi, st] = RANGES[k];
+  return `<label class="slider">${LABELS[k] || k} <input id="s_${k}" type="range" min="${lo}" max="${hi}" step="${st}" value="${v}">` +
+         `<input id="p_${k}" type="number" step="${st}" value="${v}"></label>`;
+}
+function setParam(k, v) { $("p_" + k).value = v; $("s_" + k).value = v; }
+function wireSlider(k) {
+  $("s_" + k).oninput = () => { $("p_" + k).value = $("s_" + k).value; };
+  $("s_" + k).onchange = render;
+  $("p_" + k).onchange = () => { $("s_" + k).value = $("p_" + k).value; render(); };
+}
+let info, crop = {x0: 0, y0: 0}, crops = [], ovImg = new Image();
+const $ = id => document.getElementById(id);
+const status = t => $("status").textContent = t;
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+const DN_KEYS = ["denoise_offset_fine", "denoise_offset_next"];
+function params() {
+  const p = {}; for (const [k] of KEYS) p[k] = parseFloat($("p_" + k).value);
+  for (const k of DN_KEYS) p[k] = parseFloat($("p_" + k).value);
+  return p;
+}
+function drawHist(canvas, h) {
+  const c = canvas.getContext("2d"), w = canvas.width = canvas.clientWidth, ht = canvas.height = 60;
+  const max = Math.max(...h.counts, 1);
+  c.clearRect(0, 0, w, ht); c.fillStyle = getComputedStyle(document.body).getPropertyValue("--accent");
+  h.counts.forEach((v, i) => { const bh = ht * v / max; c.fillRect(i * w / 256, ht - bh, Math.ceil(w / 256), bh); });
+}
+function drawOverview() {
+  const cv = $("overview"), c = cv.getContext("2d");
+  cv.width = ovImg.width; cv.height = ovImg.height; c.drawImage(ovImg, 0, 0);
+  const f = info.overview_factor, s = parseInt($("size").value) / f;
+  c.strokeStyle = "#ff3b30"; c.lineWidth = 2; c.strokeRect(crop.x0 / f, crop.y0 / f, s, s);
+}
+async function loadOverview() {
+  const ov = await api("/api/overview?z=" + $("z").value);
+  ovImg.onload = drawOverview; ovImg.src = "data:image/png;base64," + ov.png;
+}
+let reqId = 0, timer = null;
+function banner(text, cls) { $("banner").textContent = text; $("banner").className = cls || ""; }
+let busy = false, pending = false;
+function setBusy(on) {
+  busy = on; document.querySelector(".panels").classList.toggle("busy", on);
+  $("render").textContent = on ? "Rendering…" : "Render";
+  for (const el of [$("render"), $("addcrop"), $("z"), $("zn"), $("size"), $("denoise"), $("bits"), ...$("crops").querySelectorAll("button")]) el.disabled = on;
+}
+async function render() {
+  if (busy) { pending = true; return; }  // re-render with the latest values once this one finishes
+  try { await renderOnce(); } finally { if (pending) { pending = false; render(); } }
+}
+async function renderOnce() {
+  const id = ++reqId, body = {z: +$("z").value, x0: crop.x0, y0: crop.y0, size: +$("size").value,
+                              denoise: $("denoise").checked, bits: +$("bits").value, params: params()};
+  clearInterval(timer); setBusy(true);
+  const t0 = Date.now(); let label = "Rendering…";
+  const tick = () => banner(`${label} ${Math.floor((Date.now() - t0) / 1000)} s`, "busy");
+  tick(); timer = setInterval(tick, 1000);
+  try {
+    try {
+      const c = await api("/api/cached", body);
+      if (id !== reqId) return;
+      label = c.cached ? "Re-applying contrast…" : "Denoising new crop — about 1 minute (first time for this crop)";
+      tick();
+    } catch (e) { /* the render call reports real errors */ }
+    const r = await api("/api/render", body);
+    if (id !== reqId) return;
+    $("img_input").src = "data:image/png;base64," + r.input;
+    $("img_result").src = "data:image/png;base64," + r.result;
+    drawHist($("h_input"), r.hist_input); drawHist($("h_result"), r.hist_result);
+    $("r_input").textContent = `display ${r.hist_input.lo.toFixed(0)} → black, ${r.hist_input.hi.toFixed(0)} → white`;
+    $("r_result").textContent = `0 … ${r.hist_result.hi}; valid ${(100 * r.valid_fraction).toFixed(1)}%`;
+    $("units").textContent = `input units: mean ${r.input_units.mean.toFixed(0)}, width ${r.input_units.hp_sigma.toFixed(0)}`;
+    if (r.compare) {
+      $("cmpwrap").hidden = false; $("img_compare").src = "data:image/png;base64," + r.compare;
+      drawHist($("h_compare"), r.hist_compare);
+      $("r_compare").textContent = `display ${r.hist_compare.lo.toFixed(0)} → black, ${r.hist_compare.hi.toFixed(0)} → white`;
+    }
+    clearInterval(timer); setBusy(false);
+    banner(`Done in ${r.seconds} s (${r.cached ? "cached crop" : "denoised new crop"})`, "done");
+  } catch (e) {
+    if (id !== reqId) return;
+    clearInterval(timer); setBusy(false); banner(e.message, "err");
+  }
+}
+function showCrops() {
+  $("crops").replaceChildren(...crops.map((c, i) => { const b = document.createElement("button"); b.dataset.i = i; b.textContent = c.name; return b; }));
+  $("crops").querySelectorAll("button").forEach(b => b.onclick = () => {
+    const c = crops[+b.dataset.i]; crop = {x0: c.x0, y0: c.y0}; $("z").value = $("zn").value = c.z; $("size").value = c.size;
+    loadOverview().then(render);
+  });
+}
+async function init() {
+  info = await api("/api/info");
+  $("ds").textContent = info.dataset + (info.compare ? "  vs  " + info.compare : "");
+  const [X, Y, Z] = info.shape_xyz;
+  for (const id of ["z", "zn"]) { $(id).min = 0; $(id).max = Z - 1; $(id).value = Math.floor(Z / 2); }
+  crop = {x0: Math.max(0, Math.floor(X / 2) - 1024), y0: Math.max(0, Math.floor(Y / 2) - 1024)};
+  $("params").innerHTML = KEYS.map(([k]) => sliderRow(k, info.params[k] ?? info.contrast_defaults[k])).join("");
+  $("dn_params").innerHTML = DN_KEYS.map(k => sliderRow(k, info.params[k] ?? info.denoise_defaults[k])).join("");
+  for (const [k] of KEYS) wireSlider(k);
+  for (const k of DN_KEYS) wireSlider(k);
+  $("dn_reset").onclick = () => { for (const k of DN_KEYS) setParam(k, info.denoise_defaults[k]); render(); };
+  $("reset_all").onclick = () => {
+    for (const [k] of KEYS) setParam(k, info.contrast_defaults[k]);
+    for (const k of DN_KEYS) setParam(k, info.denoise_defaults[k]);
+    render();
+  };
+  if (info.params.bits) $("bits").value = info.params.bits;
+  if (info.params.denoise === false) $("denoise").checked = false;
+  crops = info.params.crops || []; showCrops();
+  $("z").oninput = () => { $("zn").value = $("z").value; };
+  $("z").onchange = () => loadOverview();
+  $("zn").onchange = () => { $("z").value = $("zn").value; loadOverview(); };
+  $("size").onchange = drawOverview;
+  $("overview").onclick = e => {
+    if (busy) return;
+    const cv = $("overview"), rect = cv.getBoundingClientRect(), f = info.overview_factor, s = +$("size").value;
+    const px = (e.clientX - rect.left) * cv.width / rect.width * f, py = (e.clientY - rect.top) * cv.height / rect.height * f;
+    crop = {x0: Math.max(0, Math.round(px - s / 2)), y0: Math.max(0, Math.round(py - s / 2))}; drawOverview(); render();
+  };
+  $("addcrop").onclick = () => {
+    if (crops.length >= 4) { status("4 crops kept already"); return; }
+    const name = prompt("Crop name"); if (!name) return;
+    crops.push({name, z: +$("z").value, x0: crop.x0, y0: crop.y0, size: +$("size").value}); showCrops();
+  };
+  $("render").onclick = render;
+  $("save").onclick = async () => {
+    try { const r = await api("/api/save", {params: params(), denoise: $("denoise").checked, bits: +$("bits").value, crops}); status("saved " + r.saved); }
+    catch (e) { status(e.message); }
+  };
+  $("stop").onclick = async () => { await api("/api/stop", {}); status("stopped; close this tab"); };
+  await loadOverview(); render();
+}
+init().catch(e => status(e.message));
+</script>
+</body>
+</html>

@@ -1,0 +1,973 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hifiem destripe tuning</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f6f4; --fg:#1d1d1b; --muted:#6b6b66; --line:#d8d8d2; --accent:#2a6fdb; --panel:#ffffff; --hl:#fff4d6; --spot:#c2188f; --warn:#b26a00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ececea; --muted:#9a9a94; --line:#33332f; --accent:#6ea0ff; --panel:#1f1f1d; --hl:#3a321c; --spot:#ff6ad5; --warn:#e0a030; } }
+  body { margin:0; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:10px 16px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  main { display:grid; grid-template-columns:440px 1fr; gap:16px; padding:16px; }
+  @media (max-width: 1000px) { main { grid-template-columns:1fr; } }
+  aside, section { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:12px; min-width:0; }
+  h3 { margin:14px 0 6px; font-size:14px; }
+  .muted { color:var(--muted); font-size:12px; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { padding:3px 4px; text-align:left; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums; }
+  table.scales input { width:62px; }
+  tr.broad td { background:var(--hl); }
+  #details label { display:inline-flex; gap:4px; align-items:center; margin:4px 10px 4px 0; }
+  #details input { width:62px; }
+  button { margin:6px 6px 0 0; }
+  button.primary { font-weight:600; }
+  #banner { margin:16px 16px 0; padding:12px 16px; border:2px solid var(--line); border-radius:6px; background:var(--panel); font-size:18px; font-weight:600; min-height:1.4em; }
+  #banner.busy { border-color:var(--accent); color:var(--accent); }
+  #banner.done { border-color:#2e9e4f; color:#2e9e4f; }
+  #banner.err { border-color:#d33; color:#d33; }
+  .bar { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
+  #overview { max-width:100%; cursor:crosshair; border:1px solid var(--line); display:block; }
+  #ovwrap { position:relative; display:inline-block; max-width:100%; vertical-align:top; }
+  #spotbox { position:absolute; border:2px solid var(--spot); box-sizing:border-box; pointer-events:none; display:none; }
+  #spotbox span { position:absolute; top:0; left:0; background:var(--spot); color:#fff; font-size:11px; line-height:1.2; padding:0 4px; }
+  .panels { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; margin-top:10px; }
+  figure { margin:0; }
+  figcaption { font-size:12px; color:var(--muted); margin-bottom:2px; }
+  .panels img { width:100%; image-rendering:pixelated; border:1px solid var(--line); min-height:40px; background:var(--bg); }
+  canvas#profile { width:100%; height:220px; border:1px solid var(--line); }
+  .v-fail { color:#d33; font-weight:600; } .v-worse { color:var(--warn); font-weight:600; } .v-error { color:#d33; } .warn { color:var(--warn); font-weight:600; }
+  .st-done { color:#2e9e4f; } .st-error, .st-lost { color:#d33; } .st-running, .st-queued { color:var(--accent); }
+  #statusbar { position:sticky; top:0; z-index:100; padding:8px 16px; background:var(--panel); border-bottom:2px solid var(--accent); font-variant-numeric:tabular-nums; box-shadow:0 2px 6px rgba(0,0,0,.15); }
+  #statusbar .row { display:flex; gap:12px; align-items:center; min-height:1.6em; flex-wrap:wrap; }
+  #statusbar .state { font-weight:700; min-width:90px; }
+  #statusbar .run { color:var(--accent); } #statusbar .idle { color:#2e9e4f; }
+  #statusbar .errtxt { display:inline-block; max-height:4.2em; overflow:auto; max-width:100%; vertical-align:top; white-space:pre-wrap; word-break:break-word; }
+  #statusbar .stale { color:#d33; font-weight:600; }
+  #statusbar .hl { background:var(--hl); border-radius:4px; padding:0 6px; }
+  .spin { display:inline-block; width:12px; height:12px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin 0.9s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .pbar { width:160px; height:10px; border:1px solid var(--line); border-radius:5px; overflow:hidden; background:var(--bg); }
+  .pbar i { display:block; height:100%; background:var(--accent); }
+  .pbar i.over { width:100%; background:repeating-linear-gradient(45deg, var(--accent) 0 6px, transparent 6px 12px); }
+  table.tries button { margin:0 4px 0 0; padding:1px 6px; }
+  .st-cancelled { color:var(--muted); }
+  .sweepbox .frow { display:flex; gap:4px; margin:3px 0; }
+  .sweepbox .frow select { max-width:150px; } .sweepbox .frow input { flex:1; min-width:0; }
+  .sweepbox .frow button { margin:0; }
+  #sweep_est, #auto_est { margin:6px 0; min-height:1.4em; } #sweep_est.bad, #auto_est.bad { color:#d33; }
+  .swblock { border:1px solid var(--line); border-radius:6px; padding:8px; margin:8px 0; }
+  .swblock h4 { margin:0 0 4px; font-size:13px; }
+  table.sw th[data-sort] { cursor:pointer; user-select:none; }
+  table.sw tr.row-done { cursor:pointer; } table.sw tr.row-done:hover td { background:var(--hl); }
+  table.sw tr.best td { background:var(--hl); font-weight:600; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px; margin-top:6px; }
+  .card { border:1px solid var(--line); border-radius:6px; padding:6px; cursor:pointer; min-width:0; }
+  .card:hover { background:var(--hl); }
+  .card.gfail { border-color:#d33; }
+  .card img, .toprow img { width:100%; display:block; border:1px solid var(--line); background:var(--bg); min-height:30px; image-rendering:pixelated; }
+  .card .imgs img:not(.wide), .toprow img { image-rendering:auto; }   /* spot thumbnails (<= 512 px) are scaled */
+  .card .imgs a, .toprow a { display:block; min-width:0; }
+  table.props img.pthumb { width:96px; display:block; image-rendering:auto; border:1px solid var(--line); }
+  .card .imgs { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin:4px 0; }
+  .card .imgs img.wide { grid-column:1 / 3; }
+  .gfail-txt { color:#d33; font-weight:600; }
+  .toprow { border:1px solid var(--line); border-radius:6px; padding:6px; margin:6px 0; }
+  .toprow .imgs { display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:4px; margin-top:4px; }
+  table.props { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  table.props th, table.props td { padding:3px 6px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top; }
+  table.props tr.paper td { background:var(--hl); }
+  table.props tr.winner td:first-child { font-weight:700; }
+  table.props button { margin:0 4px 0 0; padding:1px 6px; }
+  table.rounds { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; margin-top:4px; }
+  table.rounds th, table.rounds td { padding:2px 6px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top; }
+  .good { color:#2e9e4f; font-weight:600; }
+  canvas.swchart { width:100%; height:270px; border:1px solid var(--line); margin-top:6px; }
+</style>
+</head>
+<body>
+<div id="statusbar"></div>
+<header><strong>hifiem destripe tuning</strong><span id="ds" class="muted"></span></header>
+<div id="banner">Loading…</div>
+<main>
+<aside>
+  <div class="bar">z <input id="z" type="number" step="1" style="width:90px"> <button id="go">Load tile</button></div>
+  <h3>Destripe settings per scale</h3>
+  <div style="overflow-x:auto">
+  <table class="scales">
+    <thead><tr><th>scale</th><th>bands_len</th><th>mask_len</th><th>max_angle</th><th>max_ratio</th><th>thresh_mul</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  </div>
+  <p class="muted">Scales 1-2 are the finest, 5-6 (highlighted) the coarsest: they set the broad bands.
+    bands_len and mask_len must be odd, mask_len &lt; bands_len.</p>
+  <details><summary>advanced</summary>
+    <div id="details"></div>
+    <label><input id="adjust_beta" type="checkbox"> adjust_beta</label>
+  </details>
+  <div>
+    <button id="reset">Paper values</button><button id="loadsaved">Load saved</button>
+    <button id="run" class="primary">Run try</button>
+  </div>
+  <p class="muted">A try destripes the whole tile (about 4 min). Several can run at once; each finished try stays in the list.</p>
+  <div class="sweepbox">
+    <h3>Settings sweep</h3>
+    <div class="bar"><label>preset <select id="sweep_preset"></select></label>
+      <label>mode <select id="sweep_mode"><option value="grid">all combinations</option><option value="together">together</option></select></label></div>
+    <div id="sweep_fields"></div>
+    <button id="sweep_add">add field</button>
+    <div class="bar" style="margin-top:6px"><label>also on z <input id="sweep_zs" type="text" placeholder="e.g. 5000, 7000" style="width:150px"></label>
+      <label>name <input id="sweep_name" type="text" style="width:130px"></label></div>
+    <div id="sweep_est" class="muted"></div>
+    <button id="sweep_start" class="primary">Start sweep</button>
+    <p class="muted">Values: a comma list (251, 301, 401) or start:stop:step (201:501:100); true/false for adjust_beta.
+      Every combination is the settings above with the swept cells replaced and runs on the loaded z and the extra z.</p>
+  </div>
+  <div class="sweepbox">
+    <h3>Automatic run</h3>
+    <div class="bar"><label>sections <input id="auto_zs" type="text" placeholder="5760, 6000, 6240" style="width:170px"></label>
+      <label>mode <select id="auto_mode"><option value="search" selected>search (until it converges)</option><option value="staged">staged (stage 1, then combinations)</option></select></label></div>
+    <div id="auto_est" class="muted"></div>
+    <button id="auto_start" class="primary">Start automatic run</button>
+    <p class="muted">Search: round 0 runs the paper settings and each single change from them (61 variants) on every section;
+      each later round moves every improving field one step from the best settings so far (plus all steps together) and
+      shrinks the steps that stop gaining, until no field is left (at most 8 rounds, 600 tries). Staged: stage 1 is round 0; stage 2 then
+      starts by itself: the best improving change of up to 4 fields that pass the damage guard at every section, in every
+      on/off combination. Runs minimise the mean local score (local stripe + local broad, per 256-row block); runs made before
+      local scores keep the broad score. The winner (lowest mean score that passes the guard) is shown below the tries; save it with its save button.</p>
+  </div>
+</aside>
+<section>
+  <h3>Top 10 proposals</h3>
+  <div id="proposals_note" class="muted">No automatic run yet.</div>
+  <div style="overflow-x:auto"><div id="proposals"></div></div>
+  <div class="bar">
+    <label>crop <select id="size"><option>512</option><option selected>1024</option><option>2048</option></select></label>
+    <label>A <select id="a"></select></label>
+    <label>B <select id="b"></select></label>
+    <label><input id="spotmode" type="checkbox"> set preview spot</label>
+    <label>spot <select id="spot_size"><option value="512">512</option><option value="1024">1024</option><option value="2048" selected>2048</option></select></label>
+    <span class="muted" id="spothint">Click the overview to place the crop.</span>
+  </div>
+  <div id="ovwrap"><img id="overview" alt="tile overview"><div id="spotbox"><span>preview</span></div></div>
+  <div class="panels">
+    <figure><figcaption>raw</figcaption><img id="p_raw" alt=""></figure>
+    <figure><figcaption id="cap_a">A</figcaption><img id="p_a" alt=""></figure>
+    <figure><figcaption id="cap_b">B</figcaption><img id="p_b" alt=""></figure>
+    <figure><figcaption id="cap_removed">removed by A (raw - A)</figcaption><img id="p_removed" alt=""></figure>
+  </div>
+  <div class="panels" id="fftpanels">
+    <figure><figcaption>raw spectrum</figcaption><img id="f_raw" alt=""></figure>
+    <figure><figcaption>A spectrum</figcaption><img id="f_a" alt=""></figure>
+    <figure><figcaption>B spectrum</figcaption><img id="f_b" alt=""></figure>
+    <figure><figcaption>removed by A spectrum</figcaption><img id="f_removed" alt=""></figure>
+  </div>
+  <div class="muted" id="fftnote">Spectra: log10(1 + |FFT|) of each crop above (mean removed, Hann window), one shared range. The centre is zero
+    frequency; the horizontal line through it holds vertical stripes.</div>
+  <h3>Column profile of the whole tile</h3>
+  <label class="muted"><input id="broadonly" type="checkbox" checked> broad part only (51 px running mean)</label>
+  <canvas id="profile"></canvas>
+  <div id="legend" class="muted"></div>
+  <h3>Tries</h3>
+  <p class="muted">Scores x 1e-3 of the tile's p1-p99 range, lower is flatter. stripe: column profile minus its 51 px mean;
+    broad: 51 px mean minus 501 px mean. local stripe / local broad: the same per block of 256 rows, RMS over the blocks
+    (they see streaks that cover only part of the height). raw <span id="sc_raw"></span>; compare <span id="sc_cmp"></span>.</p>
+  <div style="overflow-x:auto">
+  <table class="tries">
+    <thead><tr><th>#</th><th>z</th><th>status</th><th>s</th><th>stripe</th><th>broad</th><th>local stripe</th><th>local broad</th><th>changes vs paper</th><th></th></tr></thead>
+    <tbody id="tries"></tbody>
+  </table>
+  </div>
+  <h3>Automatic runs</h3>
+  <div id="autoruns"><span class="muted">No automatic runs yet.</span></div>
+  <h3>Gallery</h3>
+  <div class="bar"><label>z <select id="gallery_z"></select></label>
+    <span class="muted">Each card: whole-tile removed image, then the corrected and removed preview spot (its size is set next to "set preview spot"). Sorted by local score (local stripe + local broad). Click a card to compare it with the compare stack. Damage = share of what was removed that is not column-shaped; red = more than 1.2 x the paper try's.</span></div>
+  <div id="gallery" class="cards"><span class="muted">No finished tries yet.</span></div>
+  <h3>Top 10</h3>
+  <p class="muted">Best local score (local stripe + local broad) per z among tries that pass the damage guard (shown unfiltered where no paper try exists). Preview spot: tick "set preview spot" and click the overview.</p>
+  <div id="top10"><span class="muted">No finished tries yet.</span></div>
+  <h3>Sweeps</h3>
+  <div id="sweeps"><span class="muted">No sweeps yet.</span></div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const KEYS = ["bands_len", "mask_len", "max_angle", "max_ratio"];
+const DKEYS = ["start", "end", "middle", "mul", "len"];
+let lastOk = null, lastHtml = null, inflight = new Map(), inflightSeq = 0, serverOffset = 0, workers = 1, prevStatus = null, hlUntil = {}, fastFor = null, tickTimer = null;
+let autoruns = [], lastAutoHtml = null, autostartError = null;
+let props = null, propBusy = false, propAgain = false, lastPropHtml = null;
+let panelAbort = null;   // the gallery / top 10 refresh in flight; a newer refresh aborts its fetches
+let sweeps = [], sweepSort = {}, lastSweepHtml = null, info = null, ov = null, center = null, tries = [], stats = {a: null, b: null}, pollTimer = null, cropSeq = 0, loadSeq = 0, lastDoneKey = null, panelSeq = 0, lastGalleryHtml = null, lastTopHtml = null, galleryZ = "all";
+const png = b => "data:image/png;base64," + b;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = v => (v === null || v === undefined) ? "" : Number(v).toFixed(2);
+
+async function api(path, body, signal) {
+  const label = path.startsWith("/api/overview") ? `loading tile z ${new URLSearchParams(path.split("?")[1]).get("z")}…` :
+                path === "/api/crop" ? "loading crop…" : null, key = ++inflightSeq;
+  if (label) { inflight.set(key, {label, t0: Date.now()}); renderStatus(); }
+  try {
+    const r = await fetch(path, body === undefined ? {signal} :
+      {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body), signal});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    return j;
+  } finally { if (inflight.delete(key)) renderStatus(); }
+}
+const mss = sec => { sec = Math.max(0, Math.floor(sec)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`; };
+const serverNow = () => Date.now() + serverOffset;
+function renderStatus() {
+  const done = tries.filter(t => t.status === "done"), running = tries.filter(t => t.status === "running"),
+        queued = tries.filter(t => t.status === "queued"), errs = tries.filter(t => t.status === "error");
+  const secs = done.map(t => t.seconds).filter(v => typeof v === "number").sort((a, b) => a - b);
+  const expected = secs.length ? (secs.length % 2 ? secs[(secs.length - 1) / 2] : (secs[secs.length / 2 - 1] + secs[secs.length / 2]) / 2) : 200;
+  const hl = id => Date.now() < (hlUntil[id] || 0) ? " hl" : "";
+  const latest = a => a.reduce((m, t) => !m || (t.finished || "") > (m.finished || "") || ((t.finished || "") === (m.finished || "") && t.id > m.id) ? t : m, null);
+  const lastDone = latest(done), lastErr = latest(errs);
+  const doneTxt = lastDone ? `<span class="${hl(lastDone.id).trim()}">✓ last done: try ${lastDone.id}${lastDone.seconds != null ? ` (${Math.round(lastDone.seconds)} s)` : ""}</span>` : "✓ last done: none";
+  const errTxt = lastErr ? `<span class="st-error errtxt${hl(lastErr.id)}">✗ last error: try ${lastErr.id}: ${esc(lastErr.error || "")}</span>` : "✗ last error: none";
+  let h = "";
+  const spin = `<span class="spin" style="animation-delay:-${((Date.now() % 900) / 1000).toFixed(3)}s"></span>`;
+  if (lastOk === null) {
+    h += `<div class="row"><span class="state muted">${spin}connecting…</span></div>`;
+  } else if (!running.length && !queued.length) {
+    h += `<div class="row"><span class="state idle">● IDLE</span><span>nothing running · ${done.length} ${done.length === 1 ? "try" : "tries"} done${lastDone ? ` · last: try ${lastDone.id}${lastDone.seconds != null ? ` (${Math.round(lastDone.seconds)} s)` : ""}` : ""}</span></div>`;
+  } else {
+    running.forEach((t, i) => {
+      const el = t.started ? (serverNow() - Date.parse(t.started)) / 1000 : 0, over = el > expected;
+      const pct = Math.min(99, el / expected * 100);
+      h += `<div class="row"><span class="state run">${i === 0 ? spin + "RUNNING" : ""}</span><span>try ${t.id}</span><span>z ${t.z}</span>` +
+        `<span>${mss(el)} / ~${mss(expected)}</span><span class="pbar"><i class="${over ? "over" : ""}" style="width:${over ? 100 : pct.toFixed(0)}%"></i></span>` +
+        (over ? '<span class="muted">longer than usual</span>' : "") + "</div>";
+    });
+    sweeps.forEach(s => {
+      const c = k => s.tries.filter(t => t.status === k).length, q = c("queued"), r = c("running");
+      if (q || r) h += `<div class="row"><span class="state muted"></span><span>sweep ${s.id}: ${c("done")}/${s.tries.length} done, ${r} running, ${q} queued</span></div>`;
+    });
+    if (queued.length) h += `<div class="row"><span class="state muted">${running.length ? "queued" : "QUEUED"}</span><span>${queued.length} queued (starts when a slot frees, ${workers} ${workers === 1 ? "slot" : "slots"})</span></div>`;
+  }
+  const live = autoruns.filter(liveRun);
+  (live.length ? live : autoruns.slice(0, 1)).forEach(r => { h += `<div class="row"><span class="state muted"></span><span>${esc(autoLine(r))}</span></div>`; });
+  inflight.forEach(l => { h += `<div class="row">${spin}<span>${esc(l.label)} ${Math.floor((Date.now() - l.t0) / 1000)} s</span></div>`; });
+  if (lastOk !== null && Date.now() - lastOk > 20000) h = `<div class="row stale">⚠ no update for ${Math.floor((Date.now() - lastOk) / 1000)} s</div>` + h;
+  if (lastOk !== null) h += `<div class="row muted">${doneTxt} &nbsp; ${errTxt}</div>`;
+  if (h !== lastHtml) { $("statusbar").innerHTML = h; lastHtml = h; }
+  document.title = running.length ? `(${running.length} running) hifiem destripe tuning` : "hifiem destripe tuning";
+}
+function winnerTry(r) {
+  const p = r.winner.per_z.find(p => ov && p.z === ov.z) || r.winner.per_z[0];
+  return p.try;
+}
+const liveRun = r => r.state === "stage1" || r.state === "stage2" || r.state === "search" || r.state === "validate";
+const gainPct = g => g == null ? "" : `${g > 0 ? "-" : g < 0 ? "+" : ""}${Math.abs(g * 100).toFixed(1)}% vs paper`;
+const objName = r => r.objective === "local" ? "local" : "broad";   // runs made before local scores: broad
+const STOP_TEXT = {converged: "converged: no field gains any more", rounds: "stopped at the round limit", tries: "stopped at the try limit"};
+function autoLine(r) {
+  if (r.state === "validate") {
+    const c = r.counts.validate;
+    if (!c) return `auto run ${r.id}: validating (planning)`;
+    return `auto run ${r.id}: validating ${c.done}/${c.total}` + (c.failed ? `, ${c.failed} failed` : "");
+  }
+  if (r.mode === "search") {
+    const c = r.counts.round, ce = r.centre, cen = ce.score == null ? "" : `; centre ${objName(r)} ${fmt(ce.score)} (${gainPct(ce.gain_vs_paper)})`;
+    if (r.state === "search") return `auto run ${r.id} (search): round ${r.round}, ${c.done}/${c.total} done, ${c.running} running, ${c.queued} queued` + (c.failed ? `, ${c.failed} failed` : "") + cen;
+    if (r.state === "done") return `auto run ${r.id} (search): done after round ${r.round}, ${STOP_TEXT[r.stop_rule] || r.stop_rule}, ` + (r.winner ? `winner: try ${winnerTry(r)}` : "no winner") + cen;
+    return `auto run ${r.id} (search): ${r.state} in round ${r.round}` + cen;
+  }
+  if (r.state === "stage1" || r.state === "stage2") {
+    const n = r.state === "stage2" ? 2 : 1, c = r.counts["stage" + n];
+    return `auto run ${r.id}: stage ${n} ${c.done}/${c.total} done, ${c.running} running, ${c.queued} queued` + (c.failed ? `, ${c.failed} failed` : "");
+  }
+  if (r.state === "done") return `auto run ${r.id}: done, ` + (r.winner ? `winner: try ${winnerTry(r)}` : "no winner");
+  return `auto run ${r.id}: ${r.state}`;
+}
+function banner(text, cls) { $("banner").textContent = text; $("banner").className = cls || ""; }
+
+function buildForm() {
+  $("rows").innerHTML = [0, 1, 2, 3, 4, 5].map(i =>
+    `<tr class="${i >= 4 ? "broad" : ""}"><td>${i + 1}</td>` +
+    KEYS.map(k => `<td><input type="number" step="any" id="s${i}_${k}"></td>`).join("") +
+    `<td>${i === 0 ? '<input type="number" step="any" id="s0_thresh_mul">' : ""}</td></tr>`).join("");
+  $("details").innerHTML = DKEYS.map(k => `<label>${k} <input type="number" step="any" id="d_${k}"></label>`).join("");
+}
+function fill(s) {
+  s.destripe.forEach((r, i) => {
+    KEYS.forEach(k => { $(`s${i}_${k}`).value = r[k]; });
+    if (i === 0) $("s0_thresh_mul").value = r.thresh_mul;
+  });
+  DKEYS.forEach(k => { $(`d_${k}`).value = s.details[k]; });
+  $("adjust_beta").checked = s.adjust_beta;
+}
+function readForm() {
+  const num = id => {
+    const v = $(id).value.trim();
+    if (v === "" || isNaN(Number(v))) throw new Error(`${id.replace(/^s(\d)_/, (m, i) => `scale ${+i + 1} `).replace(/^d_/, "details.")} is not a number`);
+    return Number(v);
+  };
+  return {direction: "vertical", scales: 6, adjust_beta: $("adjust_beta").checked,
+    details: Object.fromEntries(DKEYS.map(k => [k, num(`d_${k}`)])),
+    destripe: [0, 1, 2, 3, 4, 5].map(i => Object.assign({method: "predict"},
+      Object.fromEntries(KEYS.map(k => [k, num(`s${i}_${k}`)])), i === 0 ? {thresh_mul: num("s0_thresh_mul")} : {}))};
+}
+
+function refreshSelects() {
+  for (const id of ["a", "b"]) {
+    const sel = $(id), keep = sel.value;
+    const opts = [["", "-"]]
+      .concat(id === "b" && info.compare_stack && !(ov && ov.compare_error) ? [["compare", info.compare_stack]] : [])
+      .concat(tries.filter(t => t.status === "done" && ov && t.z === ov.z).map(t => [String(t.id), `try ${t.id}`]));
+    const html = opts.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("");
+    if (sel.innerHTML !== html) {
+      sel.innerHTML = html;
+      if (opts.some(o => o[0] === keep)) sel.value = keep;
+    }
+  }
+}
+
+async function loadZ() {
+  const z = Number($("z").value), seq = ++loadSeq;
+  banner(`Loading tile z ${z} (reading the raw tile takes a few seconds)…`, "busy");
+  try {
+    const o = await api(`/api/overview?z=${z}`);
+    if (seq !== loadSeq) return;   // a newer load started; never let a stale overview replace it
+    ov = o;
+    stats = {a: null, b: null};
+    drawProfile();   // raw/compare profile shows even if the crop below fails
+    $("overview").src = png(ov.png);
+    $("spot_size").value = String(ov.spot[2]);
+    drawSpot();
+    $("sc_raw").textContent = `stripe ${fmt(ov.raw.stripe)}, broad ${fmt(ov.raw.broad)}`;
+    $("sc_cmp").textContent = ov.compare ? `stripe ${fmt(ov.compare.stripe)}, broad ${fmt(ov.compare.broad)}`
+                                         : (ov.compare_error || "none");
+    if (!center) center = [Math.round(ov.shape[1] / 2), Math.round(ov.shape[0] / 2)];
+    refreshSelects();
+    sweepEstimate();
+    await crop();
+  } catch (e) { banner(e.message, "err"); }
+}
+
+async function crop() {
+  if (!ov) return;
+  const size = Number($("size").value), seq = ++cropSeq, a = $("a").value, b = $("b").value;
+  const req = {z: ov.z, size, x0: Math.round(center[0] - size / 2), y0: Math.round(center[1] - size / 2),
+               a: a === "" ? null : Number(a), b: b === "" ? null : (b === "compare" ? "compare" : Number(b))};
+  banner("Loading crop…", "busy");
+  try {
+    const r = await api("/api/crop", req);
+    if (seq !== cropSeq) return;
+    $("p_raw").src = png(r.raw);
+    for (const k of ["a", "b", "removed"]) {
+      if (r[k]) $(`p_${k}`).src = png(r[k]); else $(`p_${k}`).removeAttribute("src");
+    }
+    $("cap_a").textContent = a === "" ? "A: pick a try" : `A: try ${a}`;
+    $("cap_b").textContent = b === "" ? "B: pick a try or the compare stack" : (b === "compare" ? `B: ${info.compare_stack}${r.b_error ? ` (${r.b_error})` : ""}` : `B: try ${b}`);
+    $("cap_removed").textContent = r.removed ? `removed by A (raw - A), range ±${r.removed_range.toFixed(0)}` : "removed by A (pick A)";
+    for (const k of ["raw", "a", "b", "removed"]) {
+      const im = $(`f_${k}`), cap = im.previousElementSibling, name = {raw: "raw", a: "A", b: "B", removed: "removed by A"}[k];
+      if (r[`${k}_fft`]) im.src = png(r[`${k}_fft`]); else im.removeAttribute("src");
+      cap.textContent = `${name} spectrum` + (r[`${k}_fft_error`] ? ` (${r[`${k}_fft_error`]})` : "") + (r.fft_range && r[`${k}_fft`] ? ` · range ${r.fft_range[0].toFixed(2)}-${r.fft_range[1].toFixed(2)}` : "");
+    }
+    stats = {a: r.a_stats || null, b: r.b_stats || null};
+    drawProfile();
+    banner(`z ${ov.z}: crop x ${r.x0}-${r.x0 + r.size}, y ${r.y0}-${r.y0 + r.size}.`, "done");
+  } catch (e) { if (seq === cropSeq) banner(e.message, "err"); }
+}
+
+function drawProfile() {
+  const c = $("profile"), ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1;
+  const Wc = c.clientWidth, Hc = c.clientHeight;
+  c.width = Wc * dpr; c.height = Hc * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, Wc, Hc);
+  if (!ov) return;
+  const key = $("broadonly").checked ? "broad_profile" : "profile";
+  const css = getComputedStyle(document.documentElement);
+  const series = [["raw", ov.raw, css.getPropertyValue("--muted").trim()],
+                  [info.compare_stack || "compare", ov.compare, "#e08a1e"],
+                  [`A (try ${$("a").value})`, stats.a, "#2a6fdb"],
+                  [$("b").value === "compare" ? "B (compare)" : `B (try ${$("b").value})`, $("b").value === "compare" ? null : stats.b, "#2e9e4f"]]
+                 .filter(s => s[1]);
+  let lim = 1e-6;
+  series.forEach(s => s[1][key].forEach(v => { lim = Math.max(lim, Math.abs(v)); }));
+  ctx.strokeStyle = css.getPropertyValue("--line").trim();
+  ctx.beginPath(); ctx.moveTo(0, Hc / 2); ctx.lineTo(Wc, Hc / 2); ctx.stroke();
+  for (const [, st, col] of series) {
+    const p = st[key];
+    ctx.strokeStyle = col; ctx.lineWidth = 1.2; ctx.beginPath();
+    p.forEach((v, i) => {
+      const x = i / Math.max(p.length - 1, 1) * Wc, y = Hc / 2 - v / lim * (Hc / 2 - 4);
+      if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+  }
+  $("legend").innerHTML = series.map(([n, st, col]) =>
+    `<span style="color:${col}">■ ${esc(n)}: stripe ${fmt(st.stripe)}, broad ${fmt(st.broad)}</span>`).join(" &nbsp; ") +
+    ` &nbsp; (y range ±${lim.toFixed(2)} x 1e-3)`;
+}
+
+async function pollTries() {
+  clearTimeout(pollTimer);
+  try {
+    const [resp, sresp, aresp] = await Promise.all([api("/api/tries"), api("/api/sweeps"), api("/api/autoruns")]);
+    lastOk = Date.now();
+    tries = resp.tries; sweeps = sresp.sweeps; autoruns = aresp.runs; autostartError = aresp.autostart_error || null; workers = resp.workers || workers;
+    serverOffset = Date.parse(resp.now) - Date.now();
+    const seen = {};
+    tries.forEach(t => {
+      seen[t.id] = t.status;
+      const fin = s => s === "done" || s === "error";
+      if (prevStatus && fin(t.status) && !fin(prevStatus[t.id])) hlUntil[t.id] = Date.now() + 10000;
+    });
+    prevStatus = seen;
+    if (fastFor !== null) { const f = tries.find(t => t.id === fastFor); if (f && f.status !== "queued") fastFor = null; }
+    renderStatus();
+    $("tries").innerHTML = tries.slice().reverse().map(t => `<tr>
+      <td>${t.id}</td><td>${t.z}</td><td class="st-${t.status}" title="${esc(t.error || "")}">${t.status}${t.error ? ": " + esc(t.error) : ""}</td>
+      <td>${t.seconds ?? ""}</td><td>${fmt(t.stripe)}</td><td>${fmt(t.broad)}</td><td>${fmt(t.local_stripe)}</td><td>${fmt(t.local_broad)}</td>
+      <td>${esc(t.diff.join(", ") || "paper values")}</td>
+      <td><button data-act="load" data-id="${t.id}">settings</button>${t.status === "done" ?
+        `<button data-act="a" data-id="${t.id}">A</button><button data-act="b" data-id="${t.id}">B</button><button data-act="save" data-id="${t.id}">save</button>` : ""}</td></tr>`).join("");
+    if (ov) refreshSelects();
+    renderSweeps();
+    renderAutoruns();
+    refreshProposals();
+    const doneKey = tries.filter(t => t.status === "done").map(t => t.id).join(",");
+    if (doneKey !== lastDoneKey) { lastDoneKey = doneKey; refreshPanels(); }
+  } catch (e) { banner(e.message, "err"); }
+  const busy = tries.some(t => t.status === "queued" || t.status === "running") || autoruns.some(liveRun);
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(pollTries, fastFor !== null ? 2000 : busy ? 5000 : 15000);
+}
+
+$("tries").addEventListener("click", async ev => {
+  const btn = ev.target.closest("button");
+  if (!btn) return;
+  const t = tries.find(x => x.id === Number(btn.dataset.id)), act = btn.dataset.act;
+  if (act === "load") { fill(t.settings); banner(`Settings of try ${t.id} are in the form.`, "done"); return; }
+  if (act === "save") {
+    if (!confirm(`Save try ${t.id}'s settings as the step 56 deband file?`)) return;
+    try {
+      const r = await api("/api/save", {id: t.id});
+      info.saved = t.settings; $("loadsaved").disabled = false;
+      banner(`Saved ${r.saved}`, "done");
+    } catch (e) { banner(e.message, "err"); }
+    return;
+  }
+  selectTry(act, t);
+});
+$("run").addEventListener("click", async () => {
+  if (!ov) { banner("Load a tile first: the try runs on the loaded tile.", "err"); return; }
+  try {
+    const r = await api("/api/try", {z: ov.z, settings: readForm()});
+    banner(r.existing ? `These settings already ran (or are running) as try ${r.id} (z ${ov.z}).`
+                      : `Try ${r.id} queued for z ${ov.z}: about 4 min, up to ${info.workers} run at once.`, "done");
+    if (!r.existing) fastFor = r.id;
+    pollTries();
+  } catch (e) { banner(e.message, "err"); }
+});
+$("overview").addEventListener("click", async ev => {
+  if (!ov) return;
+  const r = ev.target.getBoundingClientRect();
+  const pt = [Math.round((ev.clientX - r.left) / r.width * ov.shape[1]), Math.round((ev.clientY - r.top) / r.height * ov.shape[0])];
+  if ($("spotmode").checked) {
+    try {
+      const r = await api("/api/spot", {z: ov.z, x: Math.min(pt[0], ov.shape[1] - 1), y: Math.min(pt[1], ov.shape[0] - 1), size: Number($("spot_size").value)});
+      ov.spot = [r.x, r.y, r.size];
+      drawSpot();
+      banner(`Preview spot of z ${ov.z} set to x ${r.x}, y ${r.y}, ${r.size} px.`, "done");
+      refreshPanels();
+    } catch (e) { banner(e.message, "err"); }
+    return;
+  }
+  center = pt;
+  crop();
+});
+// the preview spot of the loaded z as a square on the overview, clamped inside the tile like the server's window
+function drawSpot() {
+  const box = $("spotbox");
+  if (!ov || !ov.spot) { box.style.display = "none"; return; }
+  const [x, y, size] = ov.spot, h = ov.shape[0], w = ov.shape[1], sw = Math.min(size, w), sh = Math.min(size, h);
+  const x0 = Math.min(Math.max(0, x - Math.floor(size / 2)), Math.max(0, w - size)), y0 = Math.min(Math.max(0, y - Math.floor(size / 2)), Math.max(0, h - size));
+  Object.assign(box.style, {display: "block", left: `${x0 / w * 100}%`, top: `${y0 / h * 100}%`, width: `${sw / w * 100}%`, height: `${sh / h * 100}%`});
+  box.title = `preview spot: x ${x}, y ${y}, ${size} px`;
+}
+$("spot_size").onchange = async () => {
+  if (!ov) return;
+  try {
+    const r = await api("/api/spot", {z: ov.z, x: ov.spot[0], y: ov.spot[1], size: Number($("spot_size").value)});
+    ov.spot = [r.x, r.y, r.size];
+    drawSpot();
+    banner(`Preview spot of z ${ov.z} is now ${r.size} px.`, "done");
+    refreshPanels();
+  } catch (e) { banner(e.message, "err"); }
+};
+$("reset").onclick = () => { fill(info.paper); banner("Paper values are in the form.", "done"); };
+$("loadsaved").onclick = () => { if (info.saved) { fill(info.saved); banner(`Saved settings (${info.saved_path}) are in the form.`, "done"); } };
+$("go").onclick = loadZ;
+$("size").onchange = crop; $("a").onchange = crop; $("b").onchange = crop;
+$("broadonly").onchange = drawProfile;
+window.addEventListener("resize", drawProfile);
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawProfile);
+
+// ---- gallery and top 10 ----
+const doneZs = () => [...new Set(tries.filter(t => t.status === "done").map(t => t.z))].sort((a, b) => a - b);
+const imgTag = (c, src, cls) => `<img loading="lazy" ${cls ? `class="${cls}" ` : ""}alt="" src="${src}">`;
+const spotKey = c => c.spot ? c.spot.join(",") : "d";   // changes with the spot, so the browser refetches
+const pv = (c, kind) => `/api/preview?id=${c.id}&kind=${kind}&s=${spotKey(c)}`;
+const pvRaw = (c, kind) => `/api/preview?kind=${kind}&z=${c.z}&s=${spotKey(c)}`;
+// a spot thumbnail (<= 512 px) that opens the full-size PNG in a new tab
+const thumbTag = (full, cls) => `<a href="${full}" target="_blank" rel="noopener" title="open full size">` +
+  `<img loading="lazy" ${cls ? `class="${cls}" ` : ""}alt="" src="${full}&thumb=1"></a>`;
+const scores = c => `local stripe ${fmt(c.local_stripe)}, local broad ${fmt(c.local_broad)}, broad ${fmt(c.broad)}, stripe ${fmt(c.stripe)}, <span class="${c.guard === "fail" || c.error ? "gfail-txt" : ""}">${c.error ? esc(c.error) + " · " : ""}damage ${c.damage == null ? "" : Number(c.damage).toFixed(3)}${c.guard === "fail" ? " (guard fail)" : c.guard === "unknown" ? " (no paper try)" : ""}</span>`;
+function cardHtml(c) {
+  return `<div class="card${c.guard === "fail" ? " gfail" : ""}" data-id="${c.id}"><strong>try ${c.id}</strong> <span class="muted">z ${c.z}</span><div class="imgs">` +
+    imgTag(c, pv(c, "removed_tile"), "wide") + thumbTag(pv(c, "corrected_spot")) + thumbTag(pv(c, "removed_spot")) + `</div>` +
+    `<div class="muted">${scores(c)}</div><div class="muted">${esc(c.diff.join(", ") || "paper values")}</div></div>`;
+}
+function topRowHtml(c) {
+  return `<div class="toprow" data-id="${c.id}"><strong>try ${c.id}</strong> <span class="muted">${scores(c)} · ${esc(c.diff.join(", ") || "paper values")}</span><div class="imgs">` +
+    [["raw", pvRaw(c, "raw_spot")], ["corrected", pv(c, "corrected_spot")]]
+      .concat(info.compare_stack ? [["compare", pvRaw(c, "compare_spot")]] : []).concat([["removed", pv(c, "removed_spot")]])
+      .map(([n, u]) => `<figure><figcaption>${n}</figcaption>${thumbTag(u)}</figure>`).join("") + `</div></div>`;
+}
+async function refreshPanels() {
+  const seq = ++panelSeq, zs = doneZs(), sel = $("gallery_z");
+  if (panelAbort) panelAbort.abort();
+  panelAbort = new AbortController();
+  const sig = panelAbort.signal;
+  const opts = '<option value="all">all</option>' + zs.map(z => `<option value="${z}">${z}</option>`).join("");
+  if (sel.innerHTML !== opts) { sel.innerHTML = opts; sel.value = zs.map(String).includes(galleryZ) ? galleryZ : "all"; }
+  galleryZ = sel.value;
+  // The full page content is built off-DOM and written once when it differs from the last render, so a refresh while
+  // tries finish never flickers or jumps. Only the very first load (nothing rendered yet) shows partial results.
+  const write = (el, html, lastName) => {
+    if (html === (lastName === "g" ? lastGalleryHtml : lastTopHtml)) return;
+    el.innerHTML = html;
+    if (lastName === "g") lastGalleryHtml = html; else lastTopHtml = html;
+  };
+  const firstG = lastGalleryHtml === null, firstT = lastTopHtml === null;
+  try {
+    const cards = [], tops = [];
+    for (const z of (galleryZ === "all" ? zs : [Number(galleryZ)])) {
+      cards.push(...(await api(`/api/gallery?z=${z}`, undefined, sig)).cards);
+      if (seq !== panelSeq) return;
+      if (firstG) write($("gallery"), cards.map(cardHtml).join(""), "g");
+    }
+    write($("gallery"), cards.map(cardHtml).join("") || '<span class="muted">No finished tries yet.</span>', "g");
+    for (const z of zs) {
+      const t = (await api(`/api/top?z=${z}&n=10`, undefined, sig)).tries;
+      if (seq !== panelSeq) return;
+      tops.push(`<h4>z ${z}</h4>` + (t.map(topRowHtml).join("") || '<span class="muted">No try passes the guard.</span>'));
+      if (firstT) write($("top10"), tops.join(""), "t");
+    }
+    write($("top10"), tops.join("") || '<span class="muted">No finished tries yet.</span>', "t");
+  } catch (e) { if (seq === panelSeq) banner(e.message, "err"); }
+}
+async function pickCard(id) {
+  const t = tries.find(x => x.id === id);
+  if (!t) return;
+  if (!ov || ov.z !== t.z) { $("z").value = t.z; await loadZ(); }
+  $("a").value = String(t.id);
+  $("b").value = info.compare_stack && !(ov && ov.compare_error) ? "compare" : "";
+  crop();
+}
+$("gallery_z").onchange = () => { galleryZ = $("gallery_z").value; lastGalleryHtml = null; refreshPanels(); };
+for (const id of ["gallery", "top10"]) $(id).addEventListener("click", ev => {
+  if (ev.target.closest("a")) return;   // a thumbnail opens its full-size PNG instead
+  const el = ev.target.closest("[data-id]");
+  if (el) pickCard(Number(el.dataset.id));
+});
+
+// ---- sweeps ----
+const pathLabel = p => { const m = p.match(/^destripe\.(\d)\.(.+)$/); return m ? `scale ${+m[1] + 1} ${m[2]}` : p; };
+const MAX_VALUES = 1000;
+function parseNum(tok) {
+  tok = tok.trim();
+  if (/^[+-]?\d+$/.test(tok)) return Number(tok);
+  const v = Number(tok);
+  if (tok === "" || !isFinite(v)) throw new Error(`'${tok}' is not a number`);
+  return v;
+}
+function parseValues(text, path) {
+  text = text.trim();
+  if (!text) throw new Error(`${pathLabel(path)}: no values`);
+  if (path === "adjust_beta") return text.split(",").map(tok => {
+    const t = tok.trim().toLowerCase();
+    if (t !== "true" && t !== "false") throw new Error("adjust_beta values must be true or false");
+    return t === "true";
+  });
+  if (text.includes(":")) {
+    const parts = text.split(":");
+    if (parts.length !== 3) throw new Error(`${pathLabel(path)}: a range is start:stop:step`);
+    const [a, b, st] = parts.map(parseNum);
+    if (st === 0 || (b - a) * st < 0) throw new Error(`${pathLabel(path)}: step must be non-zero and walk from start towards stop`);
+    const n = Math.floor((b - a) / st + 1e-9) + 1;
+    if (n > MAX_VALUES) throw new Error(`${pathLabel(path)}: too many values (${n})`);
+    const ints = [a, b, st].every(Number.isInteger);
+    return Array.from({length: n}, (_, k) => ints ? a + k * st : Number((a + k * st).toFixed(10)));
+  }
+  const toks = text.split(",");
+  if (toks.some(t => !t.trim())) throw new Error(`${pathLabel(path)}: empty value in the list`);
+  if (toks.length > MAX_VALUES) throw new Error(`${pathLabel(path)}: too many values (${toks.length})`);
+  return toks.map(parseNum);
+}
+function medianSecs() {
+  const s = tries.filter(t => t.status === "done" && typeof t.seconds === "number").map(t => t.seconds).sort((a, b) => a - b);
+  return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : 200;
+}
+function addFieldRow(path, text) {
+  const d = document.createElement("div");
+  d.className = "frow";
+  d.innerHTML = `<select>${info.sweep_paths.map(p => `<option value="${p}">${esc(pathLabel(p))}</option>`).join("")}</select>` +
+    `<input type="text" placeholder="251, 301, 401 or 201:501:100"><button type="button" title="remove">x</button>`;
+  d.querySelector("select").value = path || "destripe.4.bands_len";
+  d.querySelector("input").value = text || "";
+  d.querySelector("button").onclick = () => { d.remove(); sweepEstimate(); };
+  $("sweep_fields").appendChild(d);
+}
+function sweepRequest() {
+  if (!ov) throw new Error("Load a tile first: the sweep runs on the loaded tile.");
+  const fields = [...$("sweep_fields").children].map(d => {
+    const path = d.querySelector("select").value;
+    return {path, values: parseValues(d.querySelector("input").value, path)};
+  });
+  if (!fields.length) throw new Error("add at least one field");
+  const mode = $("sweep_mode").value;
+  const lens = fields.map(f => f.values.length);
+  if (new Set(fields.map(f => f.path)).size !== fields.length) throw new Error("a field is swept twice");
+  if (mode === "together" && new Set(lens).size !== 1) throw new Error(`together mode needs every field to have the same length, got ${lens.join(", ")}`);
+  const extra = $("sweep_zs").value.split(/[,\s]+/).filter(Boolean).map(parseNum);
+  const zs = [...new Set([ov.z, ...extra])];
+  const combos = mode === "together" ? lens[0] : lens.reduce((a, b) => a * b, 1);
+  return {req: {name: $("sweep_name").value.trim(), base: readForm(), fields, mode, zs}, combos, n: combos * zs.length};
+}
+function sweepEstimate() {
+  const el = $("sweep_est");
+  try {
+    const r = sweepRequest(), cap = info.max_sweep_tries;
+    if (r.n > cap) throw new Error(`${r.n} tries is more than the limit of ${cap}`);
+    const sec = Math.ceil(r.n / workers) * medianSecs();
+    el.className = "muted";
+    el.textContent = `${r.n} tries (${r.combos} combinations x ${r.req.zs.length} z), ${sec < 60 ? "~" + Math.round(sec) + " s" : "~" + Math.round(sec / 60) + " min"} with ${workers} ${workers === 1 ? "slot" : "slots"}`;
+  } catch (e) { el.className = "bad"; el.textContent = e.message; }
+}
+function applyPreset(name) {
+  const p = info.presets[name];
+  $("sweep_fields").innerHTML = "";
+  if (!p) { addFieldRow(); sweepEstimate(); return; }
+  p.fields.forEach(f => addFieldRow(f.path, f.values.join(", ")));
+  $("sweep_mode").value = p.mode;
+  sweepEstimate();
+}
+function swKey(t) { return t.values.join("|"); }
+function renderSweeps() {
+  const sortVal = (t, col) => col[0] === "v" ? t.values[+col.slice(1)] : t[col];
+  const html = sweeps.map(s => {
+    const st = sweepSort[s.id] || {}, rows = s.tries.slice();
+    if (st.col) rows.sort((a, b) => {
+      const x = sortVal(a, st.col), y = sortVal(b, st.col);
+      return ((x ?? Infinity) > (y ?? Infinity) ? 1 : (x ?? Infinity) < (y ?? Infinity) ? -1 : 0) * st.dir;
+    });
+    const best = {};
+    s.tries.forEach(t => { if (t.status === "done" && t.broad != null && (best[t.z] === undefined || t.broad < best[t.z])) best[t.z] = t.broad; });
+    const queued = s.tries.some(t => t.status === "queued");
+    const th = (col, label) => `<th data-sort="${col}" data-sweep="${s.id}">${esc(label)}${st.col === col ? (st.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
+    return `<div class="swblock"><h4>${esc(s.name || "sweep " + s.id)} <span class="muted">#${s.id} · ${s.mode === "grid" ? "all combinations" : "together"} · ` +
+      `${s.fields.map(f => esc(pathLabel(f.path)) + " " + esc(f.values.join(", "))).join("; ")}${s.stopped ? " · stopped" : ""}</span>` +
+      `${queued ? ` <button data-stop="${s.id}">Stop sweep</button>` : ""}</h4>` +
+      `<div style="overflow-x:auto"><table class="sw"><thead><tr>${s.fields.map((f, i) => th("v" + i, pathLabel(f.path))).join("")}` +
+      `${th("z", "z")}${th("status", "status")}${th("stripe", "stripe")}${th("broad", "broad")}${th("seconds", "s")}</tr></thead><tbody>` +
+      rows.map(t => `<tr class="${t.status === "done" ? "row-done" : ""}${t.status === "done" && t.broad === best[t.z] ? " best" : ""}" data-id="${t.id}">` +
+        `${t.values.map(v => `<td>${esc(v)}</td>`).join("")}<td>${t.z}</td><td class="st-${t.status}">${t.status}</td>` +
+        `<td>${fmt(t.stripe)}</td><td>${fmt(t.broad)}</td><td>${t.seconds ?? ""}</td></tr>`).join("") +
+      `</tbody></table></div><canvas class="swchart" id="swc_${s.id}"></canvas></div>`;
+  }).join("") || '<span class="muted">No sweeps yet.</span>';
+  if (html !== lastSweepHtml) { $("sweeps").innerHTML = html; lastSweepHtml = html; drawSweepCharts(); }
+}
+function drawSweepCharts() {
+  const css = getComputedStyle(document.documentElement), line = css.getPropertyValue("--line").trim(), fg = css.getPropertyValue("--muted").trim();
+  const cols = ["#2a6fdb", "#e08a1e", "#2e9e4f", "#a64dd6", "#d33"], dpr = window.devicePixelRatio || 1;
+  sweeps.forEach(s => {
+    const c = $(`swc_${s.id}`);
+    if (!c) return;
+    const Wc = c.clientWidth, Hc = c.clientHeight, ctx = c.getContext("2d");
+    c.width = Wc * dpr; c.height = Hc * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, Wc, Hc);
+    const keys = [...new Set(s.tries.map(swKey))];   // combination index = first-appearance order (z-major submit order)
+    const zs = [...new Set(s.tries.map(t => t.z))];
+    const pts = s.tries.filter(t => t.status === "done" && t.broad != null);
+    if (!pts.length) { ctx.fillStyle = fg; ctx.fillText("no finished tries yet", 8, 16); return; }
+    const L = 40, R = 8, w = Wc - L - R, B = 16, gap = 8, ph = (Hc - B - 14 - gap) / 2;   // two stacked panels under a legend line
+    const X = i => L + (keys.length > 1 ? i / (keys.length - 1) : 0.5) * w;
+    ctx.font = "10px system-ui";
+    ctx.fillStyle = fg;
+    ctx.fillText(zs.map(z => `z ${z}`).join(", ") + " (one colour per z)", L, 10);
+    [["broad", 14], ["stripe", 14 + ph + gap]].forEach(([m, top]) => {
+      const vals = pts.map(t => t[m]).filter(v => v != null), lo = Math.min(...vals), hi = Math.max(...vals);
+      const pad = hi > lo ? 0.1 * (hi - lo) : (Math.abs(hi) > 0 ? 0.01 * Math.abs(hi) : 0.01);
+      const y0 = lo - pad, y1 = hi + pad, Y = v => top + ph - (v - y0) / (y1 - y0) * ph;
+      ctx.strokeStyle = line; ctx.fillStyle = fg;
+      ctx.beginPath(); ctx.moveTo(L, top); ctx.lineTo(L, top + ph); ctx.lineTo(L + w, top + ph); ctx.stroke();
+      ctx.fillText(m, 2, top + 9);
+      ctx.fillText(hi.toFixed(2), 2, Math.max(Y(hi) + 3, top + 19)); ctx.fillText(lo.toFixed(2), 2, Y(lo) + 3);
+      zs.forEach((z, zi) => {
+        ctx.strokeStyle = ctx.fillStyle = cols[zi % cols.length]; ctx.lineWidth = 1.4; ctx.beginPath();
+        let first = true;
+        s.tries.filter(t => t.z === z && t.status === "done" && t[m] != null).forEach(t => {
+          const x = X(keys.indexOf(swKey(t))), y = Y(t[m]);
+          if (first) { ctx.moveTo(x, y); first = false; } else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        s.tries.filter(t => t.z === z && t.status === "done" && t[m] != null).forEach(t => ctx.fillRect(X(keys.indexOf(swKey(t))) - 2, Y(t[m]) - 2, 4, 4));
+      });
+    });
+    ctx.fillStyle = fg;
+    const every = Math.ceil(keys.length / Math.max(1, Math.floor(w / 70)));
+    keys.forEach((k, i) => { if (i % every === 0) ctx.fillText(k.replace(/\|/g, "/"), Math.min(X(i) - 8, Wc - 50), Hc - 3); });
+  });
+}
+async function selectTry(act, t) {
+  if (!ov || ov.z !== t.z) { $("z").value = t.z; await loadZ(); }
+  $(act).value = String(t.id);
+  crop();
+}
+$("sweeps").addEventListener("click", async ev => {
+  const stop = ev.target.closest("button[data-stop]");
+  if (stop) {
+    try {
+      const r = await api("/api/sweep/stop", {id: Number(stop.dataset.stop)});
+      banner(`Sweep ${stop.dataset.stop} stopped: ${r.cancelled.length} queued ${r.cancelled.length === 1 ? "try" : "tries"} cancelled` +
+        (r.kept_shared.length ? `, ${r.kept_shared.length} kept (shared): ${r.kept_shared.map(i => "try " + i).join(", ")}` : "") + "; running ones finish.", "done");
+      pollTries();
+    } catch (e) { banner(e.message, "err"); }
+    return;
+  }
+  const th = ev.target.closest("th[data-sort]");
+  if (th) {
+    const id = th.dataset.sweep, cur = sweepSort[id] || {};
+    sweepSort[id] = {col: th.dataset.sort, dir: cur.col === th.dataset.sort ? -cur.dir : 1};
+    lastSweepHtml = null; renderSweeps();
+    return;
+  }
+  const tr = ev.target.closest("tr.row-done");
+  if (tr) { const t = tries.find(x => x.id === Number(tr.dataset.id)); if (t) selectTry("a", t); }
+});
+$("sweep_add").onclick = () => { addFieldRow(); sweepEstimate(); };
+$("sweep_preset").onchange = () => applyPreset($("sweep_preset").value);
+$("sweep_start").onclick = async () => {
+  try {
+    const r = sweepRequest();
+    const res = await api("/api/sweep", r.req);
+    banner(`Sweep ${res.id} started: ${res.tries.length} tries (${res.reused} already existed).`, "done");
+    pollTries();
+  } catch (e) { banner(e.message, "err"); }
+};
+document.querySelector("aside").addEventListener("input", () => { if (info) sweepEstimate(); });
+document.querySelector("aside").addEventListener("change", () => { if (info) sweepEstimate(); });
+window.addEventListener("resize", drawSweepCharts);
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawSweepCharts);
+
+// ---- automatic run ----
+const dur = sec => sec < 60 ? `~${Math.round(sec)} s` : sec < 5400 ? `~${Math.round(sec / 60)} min` : `~${(sec / 3600).toFixed(1)} h`;
+function autoZs() {
+  const zs = $("auto_zs").value.split(/[,\s]+/).filter(Boolean).map(parseNum);
+  if (!zs.length) throw new Error("give at least one section (z) for the automatic run");
+  return zs;
+}
+const autoEstText = d => d.mode === "search" ?
+  `round 0: ${d.round0_tries} tries (${d.new_tries} new), ${dur(d.estimate_s)} with ${workers} ${workers === 1 ? "slot" : "slots"}; then a few tries per round until it converges (at most ${d.max_rounds} rounds, ${d.max_tries} tries in all)` :
+  `stage 1: ${d.stage1_tries} tries (${d.new_tries} new), ${dur(d.estimate_s)} with ${workers} ${workers === 1 ? "slot" : "slots"}; stage 2 adds up to ${d.stage2_max_tries} more`;
+let autoEstSeq = 0;
+async function autoEstimate() {
+  const seq = ++autoEstSeq, el = $("auto_est");
+  try {
+    const d = await api("/api/autorun", {zs: autoZs(), mode: $("auto_mode").value, dry_run: true});
+    if (seq === autoEstSeq) { el.className = "muted"; el.textContent = autoEstText(d); }
+  } catch (e) { if (seq === autoEstSeq) { el.className = "bad"; el.textContent = e.message; } }
+}
+const factorTxt = f => f.factor == null ? `${esc(f.label)} set ${esc(String(f.dir).toLowerCase())}` : `${esc(f.label)} ${esc(f.dir)} x${Number(f.factor).toFixed(3)}`;
+function roundsHtml(r) {
+  const rows = r.rounds.map(x => {
+    const d = x.decision, act = d ? d.active : r.active;
+    return `<tr><td>${x.round}</td><td>${esc(x.centre_diff.join(", ") || "paper values")}</td><td>${x.candidates.length}</td>` +
+      `<td>${d ? (d.best_gain == null ? "none eligible" : (d.best_gain * 100).toFixed(2) + " %") + (d.branch === "start" ? "" : ` (${esc(d.branch)})`) : "running"}</td>` +
+      `<td>${act.length ? act.map(factorTxt).join("; ") : "none"}${d && d.dropped.length ? ` <span class="muted">· dropped ${d.dropped.map(esc).join(", ")}</span>` : ""}</td></tr>`;
+  }).join("");
+  return `<div style="overflow-x:auto"><table class="rounds"><thead><tr><th>round</th><th>centre changes</th><th>settings</th><th>best gain</th><th>active fields and factors</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+const gainTxt = g => g == null ? "" : `${g > 0 ? "-" : g < 0 ? "+" : ""}${Math.abs(g * 100).toFixed(1)} %`;
+const scoreTxt = q => `${fmt(q.local_stripe)} / ${fmt(q.local_broad)} · ${fmt(q.broad)} / ${fmt(q.stripe)} / ${q.damage == null ? "" : Number(q.damage).toFixed(3)}`;
+function validationHtml(r) {
+  const v = r.validation;
+  if (!v || !v.rows.length) return "";
+  const sm = v.summary, c = v.counts, loc = v.objective === "local", gk = loc ? "gain_local" : "gain_broad";
+  const head = `<div><strong>Validation</strong> on ${v.rows.length} sections: ${["ok", "worse", "fail", "error"].filter(k => c[k]).map(k => `${c[k]} ${k}`).join(", ") || "running"}` +
+    (loc ? " (worse: a higher local stripe or local broad than paper)" : "") +
+    (loc && sm.mean_gain_local != null ? ` · mean local ${gainTxt(sm.mean_gain_local)} (stripe ${gainTxt(sm.mean_gain_local_stripe)}, broad ${gainTxt(sm.mean_gain_local_broad)})` : "") +
+    (sm.mean_gain_broad == null ? "" : ` · mean broad ${gainTxt(sm.mean_gain_broad)}, stripe ${gainTxt(sm.mean_gain_stripe)} vs paper (minus is lower)`) +
+    (sm.worst ? ` · worst z ${esc(sm.worst.z)} (${gainTxt(sm.worst[gk])})` : "") +
+    (sm.adverse ? ` <span class="warn">⚠ winner has adverse effects on ${sm.adverse} section${sm.adverse === 1 ? "" : "s"}</span>` : "") + `</div>`;
+  const rows = v.rows.map((x, i) => `<tr><td>${esc(x.z)}</td><td>${scoreTxt(x.paper)}</td><td>${scoreTxt(x.winner)}</td><td>${gainTxt(x[gk])}</td>` +
+    `<td class="${x.verdict ? "v-" + esc(x.verdict) : "muted"}">${esc(x.verdict || "running")}</td>` +
+    `<td>${x.paper_try != null && x.winner_try != null && x.verdict ? `<button data-vshow="${r.id}" data-i="${i}">show</button>` : ""}</td></tr>`).join("");
+  const cols = "local stripe / local broad · broad / stripe / damage";
+  return head + `<div style="overflow-x:auto"><table class="validation"><thead><tr><th>z</th><th>paper ${cols}</th>` +
+    `<th>winner ${cols}</th><th>${loc ? "local" : "broad"} gain</th><th>verdict</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function renderAutoruns() {
+  const cnt = (n, c) => `stage ${n}: ${c.done}/${c.total} done, ${c.running} running, ${c.queued} queued, ${c.failed} failed`;
+  const rcnt = c => `${c.done}/${c.total} done, ${c.running} running, ${c.queued} queued, ${c.failed} failed`;
+  const html = (autostartError ? `<div class="st-error">automatic run on start failed: ${esc(autostartError)}</div>` : "") + autoruns.map(r => {
+    const active = liveRun(r), w = r.winner;
+    const counts = r.mode === "search" ? `search: round ${r.round} (${rcnt(r.counts.round)}) · run ${rcnt(r.counts.search)} of at most ${r.max_tries}`
+      : `${cnt(1, r.counts.stage1)}${r.counts.stage2 ? " · " + cnt(2, r.counts.stage2) : ""}`;
+    const search = r.mode === "search" ? `<div>centre: ${esc(r.centre.diff.join(", ") || "paper values")}` +
+      (r.centre.score == null ? "" : ` · ${objName(r)} ${fmt(r.centre.score)} (${gainPct(r.centre.gain_vs_paper)})`) + `</div>` + roundsHtml(r) +
+      (r.stop_rule ? `<div><strong>${esc(STOP_TEXT[r.stop_rule] || r.stop_rule)}</strong> after round ${r.round}</div>` : "") : "";
+    return `<div class="swblock"><h4>auto run ${r.id} <span class="muted">· ${esc(r.state)} · z ${r.zs.join(", ")} · ${esc(r.created)}</span>` +
+      (active ? ` <button data-astop="${r.id}">Stop</button>` : "") +
+      (r.state === "stopped" || r.state === "interrupted" ? ` <button data-aresume="${r.id}">Resume</button>` : "") + `</h4>` +
+      `<div class="muted">${counts}</div>` + search +
+      (r.fields && r.fields.length ? `<div>stage 2 fields (mean ${objName(r)} improvement): ${r.fields.map(f => `${esc(f.label)} ${fmt(f.improvement)}`).join("; ")}</div>` : "") +
+      (r.notes.length ? `<div class="muted">notes: ${r.notes.map(esc).join("; ")}</div>` : "") +
+      (r.error ? `<div class="st-error">monitor error (retried every 10 s): ${esc(r.error)}</div>` : "") +
+      (w ? `<div><strong>winner</strong> (${w.stage === "search" ? "search" : "stage " + (w.stage === "stage2" ? 2 : 1)}): ${esc(w.diff.join(", ") || "paper values")} · ` +
+        (objName(r) === "local" ? `mean local ${fmt(w.mean_score)}, ` : "") + `mean broad ${fmt(w.mean_broad)} · ` +
+        w.per_z.map(p => `z ${p.z}: try ${p.try}, ` + (objName(r) === "local" ? `local stripe ${fmt(p.local_stripe)}, local broad ${fmt(p.local_broad)}, ` : "") +
+          `broad ${fmt(p.broad)}, damage ${p.damage == null ? "?" : Number(p.damage).toFixed(3)}`).join("; ") +
+        ` <button data-winner="${r.id}">Use winner (form + A)</button></div>` : "") + validationHtml(r) + `</div>`;
+  }).join("") || '<span class="muted">No automatic runs yet.</span>';
+  if (html !== lastAutoHtml) { $("autoruns").innerHTML = html; lastAutoHtml = html; }
+}
+// ---- top 10 proposals (refreshed from pollTries; one request at a time, never awaited by the poll) ----
+async function refreshProposals() {
+  if (propBusy) { propAgain = true; return; }
+  propBusy = true;
+  try {
+    props = await api("/api/proposals?n=10");
+    renderProposals();
+  } catch (e) { $("proposals_note").textContent = "proposals: " + e.message; }
+  propBusy = false;
+  if (propAgain) { propAgain = false; refreshProposals(); }
+}
+const pct = (paper, v) => paper == null || v == null || !paper ? "" : ((paper - v) / paper * 100).toFixed(1) + " %";
+function renderProposals() {
+  if (!props || props.run === null) { lastPropHtml = null; $("proposals").innerHTML = ""; $("proposals_note").textContent = "No automatic run yet."; return; }
+  const pa = props.paper && props.paper.mean_score, final = props.state === "done" || props.state === "validate";
+  const obj = props.objective === "local" ? "local" : "broad";   // the run's objective: what the ranking sorts by
+  $("proposals_note").textContent = `auto run ${props.run} (${props.state}): ` +
+    (final ? "final ranking" : "provisional ranking, fills in while the run progresses") +
+    ` · mean over sections, lowest ${obj === "local" ? "local score (local stripe + local broad)" : "broad"} first; only settings that pass the damage guard at every section` +
+    (props.excluded_guard ? ` (${props.excluded_guard} failed the guard)` : "") + (props.incomplete ? `, ${props.incomplete} not finished on every section` : "") + ".";
+  const zs = props.proposals.length ? props.proposals[0].per_z.map(q => q.z) : [];
+  const head = `<tr><th>#</th><th>corrected</th><th>changes vs paper</th><th>${obj}</th><th>vs paper</th><th>local stripe</th><th>local broad</th>` +
+    `<th>stripe</th><th>broad</th><th>damage</th>` + zs.map(z => `<th>${obj} z ${esc(z)}</th>`).join("") + `<th></th></tr>`;
+  const shot = p => {   // the corrected spot of the proposal's try at the loaded z (else its first z)
+    const q = p.per_z.find(x => ov && x.z === ov.z) || p.per_z[0];
+    const key = ov && ov.spot && q.z === ov.z ? ov.spot.join(",") : "d";
+    return q.try == null ? "" : thumbTag(`/api/preview?id=${q.try}&kind=corrected_spot&s=${key}`, "pthumb");
+  };
+  const row = (p, i) => `<tr class="${p.is_paper ? "paper" : ""}${p.is_winner ? " winner" : ""}"><td>${p.rank}</td><td>${shot(p)}</td>` +
+    `<td>${esc(p.diff.join(", ") || "paper values")}${p.is_paper ? " (paper)" : ""}${p.is_winner && final ? " <strong>winner</strong>" : ""}${p.is_winner && props.validation_warning ? ` <span class="warn" title="the validation found adverse effects">⚠ adverse effects on ${esc(props.validation_warning)} validation section${props.validation_warning === 1 ? "" : "s"}</span>` : ""}</td>` +
+    `<td>${fmt(p.mean_score)}</td><td class="${pa != null && p.mean_score < pa ? "good" : ""}">${pct(pa, p.mean_score)}</td>` +
+    `<td>${fmt(p.mean_local_stripe)}</td><td>${fmt(p.mean_local_broad)}</td><td>${fmt(p.mean_stripe)}</td><td>${fmt(p.mean_broad)}</td>` +
+    `<td>${p.mean_damage == null ? "" : Number(p.mean_damage).toFixed(3)}</td>` +
+    p.per_z.map(q => `<td>${fmt(q.score)}</td>`).join("") +
+    `<td><button data-pact="load" data-i="${i}">load settings</button><button data-pact="show" data-i="${i}">show</button>` +
+    `<button data-pact="save" data-i="${i}">save</button></td></tr>`;
+  const paperTxt = props.paper ? `<div class="muted">paper settings: mean ${obj} ${fmt(props.paper.mean_score)}, local stripe ${fmt(props.paper.mean_local_stripe)}, ` +
+    `local broad ${fmt(props.paper.mean_local_broad)}, broad ${fmt(props.paper.mean_broad)}, stripe ${fmt(props.paper.mean_stripe)}, damage ` +
+    `${props.paper.mean_damage == null ? "" : Number(props.paper.mean_damage).toFixed(3)}</div>` : "";
+  const html = props.proposals.length ? `<table class="props"><thead>${head}</thead><tbody>${props.proposals.map(row).join("")}</tbody></table>` + paperTxt
+    : '<span class="muted">No proposal is finished on every section yet.</span>' + paperTxt;
+  if (html !== lastPropHtml) { $("proposals").innerHTML = html; lastPropHtml = html; }
+}
+$("proposals").addEventListener("click", async ev => {
+  const b = ev.target.closest("button[data-pact]");
+  if (!b || !props) return;
+  const p = props.proposals[Number(b.dataset.i)];
+  if (!p) return;
+  const q = p.per_z.find(x => ov && x.z === ov.z) || p.per_z[0], t = tries.find(x => x.id === q.try);
+  try {
+    if (b.dataset.pact === "load") { fill(p.settings); banner(`Settings of proposal ${p.rank} are in the form.`, "done"); }
+    else if (b.dataset.pact === "show") {
+      if (!t) throw new Error(`try ${q.try} is not in the list yet`);
+      await selectTry("a", t);
+      $("b").value = info.compare_stack && !(ov && ov.compare_error) ? "compare" : "";
+      crop();
+    } else if (b.dataset.pact === "save") {
+      if (!confirm(`Save proposal ${p.rank} (try ${q.try}, z ${q.z}) as the step 56 deband file?`)) return;
+      const r = await api("/api/save", {id: q.try});
+      info.saved = p.settings; $("loadsaved").disabled = false;
+      banner(`Saved ${r.saved}`, "done");
+    }
+  } catch (e) { banner(e.message, "err"); }
+});
+$("autoruns").addEventListener("click", async ev => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  try {
+    if (b.dataset.astop) {
+      const r = await api("/api/autorun/stop", {id: Number(b.dataset.astop)});
+      banner(`Auto run ${b.dataset.astop} stopped: ${r.cancelled.length} queued tries cancelled` +
+        (r.kept_shared.length ? `, ${r.kept_shared.length} kept (shared)` : "") + "; running ones finish.", "done");
+    } else if (b.dataset.aresume) {
+      const r = await api("/api/autorun/resume", {id: Number(b.dataset.aresume)});
+      banner(`Auto run ${r.id} resumed in ${r.state === "validate" ? "validation" : r.state === "search" ? "round " + r.round : r.state === "stage2" ? "stage 2" : "stage 1"}: ${r.resubmit} tries to submit again.`, "done");
+    } else if (b.dataset.vshow) {   // a validation section: that z with A = the winner's try, B = the paper's try
+      const x = autoruns.find(q => q.id === Number(b.dataset.vshow)).validation.rows[Number(b.dataset.i)];
+      const find = () => [tries.find(t => t.id === x.winner_try), tries.find(t => t.id === x.paper_try)];
+      let [ta, tb] = find();
+      if (!ta || !tb) { await pollTries(); [ta, tb] = find(); }   // the polled list may not have them yet
+      if (!ta || !tb) throw new Error(`try ${ta ? x.paper_try : x.winner_try} is not in the list yet`);
+      await selectTry("a", ta);   // loads the z and its selects, like the winner button
+      $("b").value = String(tb.id);
+      crop();
+      banner(`z ${x.z}: A = winner (try ${x.winner_try}), B = paper (try ${x.paper_try}).`, "done");
+      return;
+    } else if (b.dataset.winner) {
+      const run = autoruns.find(x => x.id === Number(b.dataset.winner)), t = tries.find(x => x.id === winnerTry(run));
+      fill(run.winner.settings);
+      if (t) await selectTry("a", t);
+      banner(`Winner of auto run ${run.id} is in the form and set as A (try ${winnerTry(run)}).`, "done");
+      return;
+    }
+    pollTries();
+  } catch (e) { banner(e.message, "err"); }
+});
+$("auto_zs").addEventListener("change", autoEstimate);
+$("auto_mode").addEventListener("change", autoEstimate);
+$("auto_start").onclick = async () => {
+  try {
+    const zs = autoZs(), mode = $("auto_mode").value, d = await api("/api/autorun", {zs, mode, dry_run: true});
+    $("auto_est").className = "muted"; $("auto_est").textContent = autoEstText(d);
+    if (!confirm(`Start the automatic run (${mode}) on z ${zs.join(", ")}?\n${autoEstText(d)}.`)) return;
+    const r = await api("/api/autorun", {zs, mode});
+    banner(`Auto run ${r.id} (${r.mode}) started: ${r.mode === "search" ? r.round0_tries + " round-0" : r.stage1_tries + " stage-1"} tries (${r.new_tries} new), ${dur(r.estimate_s)}.`, "done");
+    pollTries();
+  } catch (e) { banner(e.message, "err"); }
+};
+
+tickTimer = setInterval(renderStatus, 1000);
+(async () => {
+  buildForm();
+  try {
+    info = await api("/api/info");
+    $("ds").textContent = `${info.stack} vs ${info.compare_stack || "(no compare stack)"} · z ${info.z_min}-${info.z_max} (${info.n_z} sections)`;
+    fill(info.paper);   // the paper values at start; Load saved fills the saved file
+    $("sweep_preset").innerHTML = '<option value="">(custom)</option>' + Object.keys(info.presets).map(n => `<option>${esc(n)}</option>`).join("");
+    addFieldRow();
+    sweepEstimate();
+    $("loadsaved").disabled = !info.saved;
+    $("z").value = info.default_z;
+    $("auto_zs").value = info.autorun_zs.join(", ");
+    await pollTries();
+    autoEstimate();
+    await loadZ();
+    sweepEstimate();
+  } catch (e) { banner(e.message, "err"); }
+})();
+</script>
+</body>
+</html>

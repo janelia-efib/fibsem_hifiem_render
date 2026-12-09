@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hifiem_render"
+version = "0.1.0"
+description = "hifiem stripe removal and contrast as render pipeline steps"
+requires-python = ">=3.11"
+# The upstream hifiem code (fltemd, fltlib) is not a package: it is imported from HIFIEM_PYTHON and needs
+# numpy, scipy and scikit-image. environment.yml has the tested versions.
+dependencies = [
+    "numpy>=2",
+    "scipy>=1.11",
+    "scikit-image>=0.22",
+    "pillow>=10",
+    "h5py>=3.6",
+    "opencv-python-headless>=4.5",
+    "tensorstore>=0.1.60",
+    "dask>=2024.1",
+    "distributed>=2024.1",
+    "dask-jobqueue>=0.9",
+    "threadpoolctl>=3",
+    "ClusterWrap>=1.0.3",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+include = ["hifiem_render*"]
+
+[tool.setuptools.package-data]
+"hifiem_render.tune" = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["network: reads the live render-ws (read-only GET)"]
