@@ -25,6 +25,7 @@ right: hifiem destripe, then contrast and denoise (`57`).*
 | `57` contrast | N5 export | N5 dataset `<dataset>_hifiem` with a scale pyramid | One intensity mapping sampled from the volume, then hifiem `denoise_v_2_10` and `adjust_histogram_v_3_02` (local and global contrast), per z slab on Dask workers; 8- or 16-bit output |
 | `58` contrast tuning | N5 export | `params_<dataset>.json`, read by `57` | Web app in one LSF job: pick a section and a crop, move the sliders, compare with another dataset |
 | `59` destripe tuning | render stack with one tile per section, read from its HDF5 source | `deband_<stack>.json`, read by `56 --deband-json` | Web app in one LSF job: previews, stripe and damage scores, a parameter grid, an automatic search, and a check on validation sections |
+| `60` destripe zarr | aligned OME-Zarr v2 (z, y, x), e.g. a SOFIMA export | new zarr with the same shape, chunks, compression, metadata and pyramid | hifiem `deband_v_3_00` on each whole z section, per z slab on Dask workers, with the zero fill masked out and kept at zero |
 
 Without a tuning file, `56` uses the stripe-removal values from the paper's notebook. `57` uses denoising and
 contrast settings tuned on jrc_euplotes-2 (setting "C"), converted to the volume's intensity range for 16-bit input,
@@ -48,7 +49,8 @@ and saves them as `params_<dataset>.json`.
   stripe-removal settings, so a tile made with other settings is reported and never mixed into the stack. A resume
   does not re-render tiles that the render pass failed to write; those are reported as missing.
 - `56` writes only under the volume's `tiles_hifiem` folder.
-- `57` refuses to write over its input, and `--resume` continues only its own output, with the same settings.
+- `57` and `60` refuse to write over their input, and `--resume` continues only their own output, with the same
+  settings. A `60 --z-range` test run can be finished later by a full `--resume` run.
 - Each run gets a run folder with logs. The driver writes a `report.json` listing the tiles or slabs done and any
   problems when it finishes; a driver that dies earlier leaves only its log.
 
@@ -109,6 +111,8 @@ ssh login1 'bash -l -c "cd <align dir> && <repo>/scripts/56_hifiem_destripe_tile
 58_hifiem_tune.sh <align dir> <n5 dataset> [--compare <dataset>] [--hours <h>]
 59_hifiem_destripe_tune.sh <align dir> <source stack> [--compare-stack <stack>] [--hours <h>] [--slots <n>]
     [--autorun [--autorun-mode search|staged]]
+60_hifiem_destripe_zarr.sh <input zarr> <output zarr> <bill to> [--z-range <z0:z1>] [--procs <n>]
+    [--ncpus <slots per worker>] [--max-workers <n>] [--walltime <H:MM>] [--resume]
 ```
 
 `DRY_RUN=1` prints the commands instead of submitting them. `--walltime` sets the Dask workers' wall time; the
@@ -128,9 +132,9 @@ tested through their HTTP API and the served HTML, not in a browser. There is no
 ## Layout
 
 ```text
-hifiem_render/   pipeline code: tiles (56), n5job and mapping (57), render-ws client, Dask cluster, N5 and PNG I/O
+hifiem_render/   pipeline code: tiles (56), n5job and mapping (57), zarrjob (60), render-ws client, Dask cluster, N5 and PNG I/O
 hifiem_render/tune/   the two tuning web apps (58, 59) and the automatic destripe search
-scripts/         the four stage scripts
+scripts/         the five stage scripts
 tests/           unit and integration tests
 docs/design/     design notes for each step and for the tuning app
 ```
