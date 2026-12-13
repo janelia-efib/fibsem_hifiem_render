@@ -216,6 +216,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    # run from the named module: Dask pickles __main__ functions by value, and the workers then cannot import fltemd
+    # run from the named module: Dask pickles __main__ functions by value, and the workers then cannot import it
     from hifiem_render.zarrjob import main as _main
     _main()
